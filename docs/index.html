@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Classic Notes &amp; irclassic — Apps clásicas para escritorio</title>
+  <style>
+    :root {
+      --bg: #1a1e26;
+      --bg-hover: #252b36;
+      --border: #2c333f;
+      --text: #8a8f98;
+      --text-bright: #ffffff;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      line-height: 1.6;
+      padding: 32px 16px;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      padding: 40px 20px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      margin-bottom: 32px;
+    }
+
+    header h1 {
+      color: var(--text-bright);
+      font-size: 2rem;
+      margin-bottom: 12px;
+      font-weight: 600;
+    }
+
+    header p {
+      max-width: 640px;
+      margin: 0 auto;
+      font-size: 1rem;
+    }
+
+    .projects {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 24px;
+      margin-bottom: 32px;
+    }
+
+    @media (max-width: 480px) {
+      .projects {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: border-color 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: var(--text);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .card-header img {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      object-fit: contain;
+    }
+
+    .card-header h2 {
+      color: var(--text-bright);
+      font-size: 1.5rem;
+      font-weight: 600;
+    }
+
+    .card p {
+      margin-bottom: 18px;
+      font-size: 0.95rem;
+    }
+
+    .screenshot {
+      width: 100%;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      margin-bottom: 20px;
+      display: block;
+    }
+
+    ul.features {
+      list-style: none;
+      margin-bottom: 24px;
+    }
+
+    ul.features li {
+      padding: 6px 0;
+      font-size: 0.9rem;
+    }
+
+    ul.features li::before {
+      content: "→ ";
+      color: var(--text-bright);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: auto;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 10px 18px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.9rem;
+      transition: border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--text-bright);
+      color: var(--text-bright);
+    }
+
+    footer {
+      text-align: center;
+      padding: 20px;
+      font-size: 0.85rem;
+      border-top: 1px solid var(--border);
+    }
+
+    footer a {
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      color: var(--text-bright);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Classic Notes &amp; irclassic</h1>
+      <p>
+        Herramientas de escritorio ligeras, rápidas y construidas en Rust con interfaz minimalista sin distracciones para Linux y Windows.
+      </p>
+    </header>
+
+    <section class="projects">
+      <!-- Proyecto 1: Classic Notes -->
+      <article class="card">
+        <div>
+          <div class="card-header">
+            <img src="classic-notes-icon.png" alt="Icono Classic Notes" onerror="this.style.display='none'" />
+            <h2>Classic Notes</h2>
+          </div>
+          <p>
+            Aplicación de notas privadas con cifrado de extremo a extremo y sincronización en la nube configurable directamente desde la interfaz.
+          </p>
+          <img class="screenshot" src="classicnotes1.png" alt="Captura 1 de Classic Notes" />
+          <img class="screenshot" src="classicnotes2.png" alt="Captura 2 de Classic Notes" />
+          <ul class="features">
+            <li>Cifrado local con contraseña maestra antes de subir</li>
+            <li>Sincronización con Cloudflare R2 y almacenamiento S3</li>
+            <li>Búsqueda instantánea, notas fijadas y papelera</li>
+            <li>Interfaz limpia con tipografía monoespaciada</li>
+          </ul>
+        </div>
+        <div class="actions">
+          <a class="btn" href="https://github.com" target="_blank" rel="noopener">
+            Descargar Linux / Windows
+          </a>
+          <a class="btn" href="https://github.com" target="_blank" rel="noopener">
+            Código en GitHub
+          </a>
+        </div>
+      </article>
+
+      <!-- Proyecto 2: irclassic -->
+      <article class="card">
+        <div>
+          <div class="card-header">
+            <img src="logo.png" alt="Icono irclassic" onerror="this.style.display='none'" />
+            <h2>irclassic</h2>
+          </div>
+          <p>
+            Cliente IRC moderno inspirado en los clientes clásicos, con controles de ventana integrados, barra lateral personalizable y consola minimalista.
+          </p>
+          <img class="screenshot" src="irclassic1.png" alt="Captura 1 de irclassic" />
+          <img class="screenshot" src="irclassic2.png" alt="Captura 2 de irclassic" />
+          <ul class="features">
+            <li>Barra lateral y paneles configurables (izquierda, derecha o abajo)</li>
+            <li>Controles de ventana simétricos y temas de consola</li>
+            <li>Búsqueda rápida en lista de usuarios y canales</li>
+            <li>Multiplataforma: Linux y Windows</li>
+          </ul>
+        </div>
+        <div class="actions">
+          <a class="btn" href="https://github.com/marcelo4768/irclassic" target="_blank" rel="noopener">
+            Descargar / Repositorio
+          </a>
+        </div>
+      </article>
+    </section>
+
+    <footer>
+      Desarrollado por <a href="https://github.com" target="_blank" rel="noopener">@marcelo4768</a> · Código abierto bajo licencia GPL-3.0
+    </footer>
+  </div>
+</body>
+</html>
