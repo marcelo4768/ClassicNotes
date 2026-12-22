@@ -59,6 +59,7 @@ pub fn main() -> iced::Result {
             )
             .ok(),
             platform_specific: window::settings::PlatformSpecific {
+                #[cfg(target_os = "linux")]
                 application_id: "classic-notes".to_string(),
                 ..Default::default()
             },
@@ -106,6 +107,13 @@ struct CosmicNotes {
     title_focused: bool,
     undo_stack: Vec<(u64, String, String)>,
     note_context_menu: Option<(f32, f32)>,
+    sync_panel_open: bool,
+    cfg_endpoint: String,
+    cfg_bucket: String,
+    cfg_access_key: String,
+    cfg_secret_key: String,
+    cfg_device: String,
+    cfg_auto_login: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +147,8 @@ enum Message {
     ToggleMaximizeWindow,
     CloseApp,
     ExitReady,
+    LogoutPressed,
+    LogoutReady,
     ToggleListSearch,
     SearchPress,
     FocusSearch,
@@ -172,6 +182,14 @@ enum Message {
     ContextCut,
     ContextCopy,
     ContextPaste,
+    ToggleSyncPanel,
+    CfgEndpointChanged(String),
+    CfgBucketChanged(String),
+    CfgAccessKeyChanged(String),
+    CfgSecretKeyChanged(String),
+    CfgDeviceChanged(String),
+    ToggleCfgAutoLogin,
+    SaveSyncConfig,
 }
 
 impl CosmicNotes {
@@ -188,7 +206,7 @@ impl CosmicNotes {
 
         let mut app = Self {
             screen: Screen::Unlock,
-            config,
+            config: config.clone(),
             config_text,
             password: saved_pass.clone().unwrap_or_default(),
             status,
@@ -218,6 +236,13 @@ impl CosmicNotes {
             title_focused: false,
             undo_stack: Vec::new(),
             note_context_menu: None,
+            sync_panel_open: false,
+            cfg_endpoint: config.as_ref().map(|c| c.account_endpoint.clone()).unwrap_or_default(),
+            cfg_bucket: config.as_ref().map(|c| c.bucket_name.clone()).unwrap_or_default(),
+            cfg_access_key: config.as_ref().map(|c| c.access_key_id.clone()).unwrap_or_default(),
+            cfg_secret_key: config.as_ref().map(|c| c.secret_access_key.clone()).unwrap_or_default(),
+            cfg_device: config.as_ref().map(|c| c.device_name.clone()).unwrap_or_else(|| "Desktop".into()),
+            cfg_auto_login: saved_pass.is_some(),
         };
 
         let hide_deco = window::latest().and_then(window::toggle_decorations);
@@ -279,10 +304,20 @@ impl CosmicNotes {
                 Task::none()
             }
             Message::UnlockPressed(force) => {
-                let Some(cfg) = self.config.clone() else {
-                    self.status = format!("Revisa el JSON en: {}", sync::config_path().display());
+                let is_configured = self.config.as_ref().is_some_and(|c| {
+                    !c.account_endpoint.trim().is_empty()
+                        && !c.bucket_name.trim().is_empty()
+                        && !c.access_key_id.trim().is_empty()
+                        && !c.secret_access_key.trim().is_empty()
+                        && !c.account_endpoint.contains("TU_ID_DE")
+                        && !c.access_key_id.contains("TU_ACCESS_KEY")
+                });
+                if !is_configured {
+                    self.sync_panel_open = true;
+                    self.status = "Configura primero tus credenciales de sincronización".into();
                     return Task::none();
-                };
+                }
+                let cfg = self.config.clone().unwrap();
                 if self.password.is_empty() {
                     self.status = "La contraseña no puede estar vacía".into();
                     return Task::none();
@@ -606,6 +641,83 @@ impl CosmicNotes {
                 iced::exit()
             }
             Message::ExitReady => iced::exit(),
+            Message::LogoutPressed => {
+                self.save_current_buffer();
+                self.search_visible = false;
+                self.search_focused = false;
+                self.search_query.clear();
+                self.note_context_menu = None;
+                if let Some(cfg) = self.config.clone() {
+                    let raw = serialize_notes(&self.notes);
+                    let pass = self.password.clone();
+                    let was_dirty = self.dirty;
+                    self.busy = true;
+                    self.status = "Cerrando sesión...".into();
+                    return Task::perform(
+                        async move {
+                            if was_dirty {
+                                if let Ok(enc) = crypto::encrypt_text(&raw, &pass) {
+                                    let _ = sync::upload_encrypted(&cfg, &enc).await;
+                                }
+                            }
+                            sync::release_lock(&cfg).await;
+                        },
+                        |_| Message::LogoutReady,
+                    );
+                }
+                self.update(Message::LogoutReady)
+            }
+            Message::LogoutReady => {
+                self.busy = false;
+                self.dirty = false;
+                self.notes.clear();
+                self.title_input.clear();
+                self.editor_content = text_editor::Content::new();
+                self.password.clear();
+                self.screen = Screen::Unlock;
+                self.status.clear();
+                iced::widget::operation::focus(password_input_id())
+            }
+            Message::ToggleSyncPanel => {
+                self.sync_panel_open = !self.sync_panel_open;
+                Task::none()
+            }
+            Message::CfgEndpointChanged(v) => { self.cfg_endpoint = v; Task::none() }
+            Message::CfgBucketChanged(v) => { self.cfg_bucket = v; Task::none() }
+            Message::CfgAccessKeyChanged(v) => { self.cfg_access_key = v; Task::none() }
+            Message::CfgSecretKeyChanged(v) => { self.cfg_secret_key = v; Task::none() }
+            Message::CfgDeviceChanged(v) => { self.cfg_device = v; Task::none() }
+            Message::ToggleCfgAutoLogin => {
+                self.cfg_auto_login = !self.cfg_auto_login;
+                Task::none()
+            }
+            Message::SaveSyncConfig => {
+                let cfg = R2Config {
+                    account_endpoint: self.cfg_endpoint.trim().to_string(),
+                    bucket_name: self.cfg_bucket.trim().to_string(),
+                    access_key_id: self.cfg_access_key.trim().to_string(),
+                    secret_access_key: self.cfg_secret_key.trim().to_string(),
+                    device_name: if self.cfg_device.trim().is_empty() {
+                        "Desktop".into()
+                    } else {
+                        self.cfg_device.trim().to_string()
+                    },
+                    master_password: if self.cfg_auto_login && !self.password.is_empty() {
+                        Some(self.password.clone())
+                    } else {
+                        None
+                    },
+                };
+                match sync::save_config(&cfg) {
+                    Ok(_) => {
+                        self.config = Some(cfg);
+                        self.sync_panel_open = false;
+                        self.status = "Configuración guardada".into();
+                    }
+                    Err(e) => self.status = e,
+                }
+                Task::none()
+            }
             Message::ToggleListSearch => {
                 self.search_visible = !self.search_visible;
                 self.search_focused = self.search_visible;
@@ -1233,6 +1345,8 @@ impl CosmicNotes {
         if in_note_view {
             let nav_icon = if self.dirty { Icon::Check } else { Icon::ArrowRight };
             col = col.push(make_side_btn(nav_icon, Message::TopFabPrimary, None));
+        } else {
+            col = col.push(make_side_btn(Icon::Logout, Message::LogoutPressed, None));
         }
 
         // Orden de arriba hacia abajo para que desde el borde inferior hacia arriba queden: +, -, lupa, papelera (y flecha arriba de papelera en nota)
@@ -1251,10 +1365,16 @@ impl CosmicNotes {
 
     fn view_unlock(&self) -> Element<'_, Message> {
         let top_bar = row![
-            horizontal_space(),
-            container(self.window_controls()).width(Length::Fixed(180.0))
+            mouse_area(
+                container(horizontal_space())
+                    .width(Length::Fill)
+                    .height(Length::Fixed(38.0)),
+            )
+            .on_press(Message::DragWindow),
+            self.window_controls(),
         ]
-        .padding(8);
+        .spacing(10)
+        .align_y(Alignment::Center);
 
         let input = text_input("Contraseña maestra...", &self.password)
             .id(password_input_id())
@@ -1263,27 +1383,116 @@ impl CosmicNotes {
             .on_submit(Message::UnlockPressed(false))
             .style(search_input_style)
             .size(20)
-            .padding(10)
-            .width(Length::Fixed(300.0));
+            .padding([10, 14])
+            .width(Length::Fixed(370.0));
 
-        let unlock_btn = button(text("Desbloquear").size(20).color(TEXT_PRIMARY))
-            .on_press(Message::UnlockPressed(false))
-            .style(sidebar_note_button(true))
-            .padding([8, 18]);
+        let unlock_btn = button(
+            container(text("Desbloquear").size(16).color(TEXT_PRIMARY))
+                .width(Length::Fill)
+                .center_x(Length::Fill),
+        )
+        .on_press(Message::UnlockPressed(false))
+        .style(sidebar_note_button(false))
+        .padding([10, 0])
+        .width(Length::Fixed(180.0));
 
-        let force_btn = button(text("Forzar sesión").size(13).color(TEXT_SECONDARY))
-            .on_press(Message::UnlockPressed(true))
-            .style(icon_button)
-            .padding([8, 14]);
+        let force_btn = button(
+            container(text("Forzar sesión").size(16).color(TEXT_PRIMARY))
+                .width(Length::Fill)
+                .center_x(Length::Fill),
+        )
+        .on_press(Message::UnlockPressed(true))
+        .style(sidebar_note_button(false))
+        .padding([10, 0])
+        .width(Length::Fixed(180.0));
 
-        let center = column![
+        let sync_btn = button(
+            container(text("Sincronizar").size(16).color(TEXT_PRIMARY))
+                .width(Length::Fill)
+                .center_x(Length::Fill),
+        )
+        .on_press(Message::ToggleSyncPanel)
+        .style(sidebar_note_button(false))
+        .padding([10, 0])
+        .width(Length::Fixed(180.0));
+
+        let mut center = column![
             text("Classic Notes").size(26).color(TEXT_PRIMARY),
             input,
             row![unlock_btn, force_btn].spacing(10),
-            text(&self.status).size(12).color(TEXT_SECONDARY),
+            sync_btn,
         ]
         .spacing(14)
         .align_x(Alignment::Center);
+
+        if self.sync_panel_open {
+            let sync_bubble = container(
+                column![
+                    text_input("Endpoint (R2 / S3 / Google Drive S3)", &self.cfg_endpoint)
+                        .on_input(Message::CfgEndpointChanged)
+                        .style(search_input_style)
+                        .size(15)
+                        .padding(8)
+                        .width(Length::Fill),
+                    text_input("Bucket", &self.cfg_bucket)
+                        .on_input(Message::CfgBucketChanged)
+                        .style(search_input_style)
+                        .size(15)
+                        .padding(8)
+                        .width(Length::Fill),
+                    text_input("Access Key ID", &self.cfg_access_key)
+                        .on_input(Message::CfgAccessKeyChanged)
+                        .style(search_input_style)
+                        .size(15)
+                        .padding(8)
+                        .width(Length::Fill),
+                    text_input("Secret Access Key", &self.cfg_secret_key)
+                        .secure(true)
+                        .on_input(Message::CfgSecretKeyChanged)
+                        .style(search_input_style)
+                        .size(15)
+                        .padding(8)
+                        .width(Length::Fill),
+                    text_input("Nombre del dispositivo", &self.cfg_device)
+                        .on_input(Message::CfgDeviceChanged)
+                        .style(search_input_style)
+                        .size(15)
+                        .padding(8)
+                        .width(Length::Fill),
+                    button(
+                        container(text(if self.cfg_auto_login {
+                            "Recordar contraseña: Sí"
+                        } else {
+                            "Recordar contraseña: No"
+                        }).size(15).color(TEXT_PRIMARY))
+                            .width(Length::Fill)
+                            .center_x(Length::Fill),
+                    )
+                    .on_press(Message::ToggleCfgAutoLogin)
+                    .style(sidebar_note_button(false))
+                    .padding([8, 0])
+                    .width(Length::Fill),
+                    button(
+                        container(text("Guardar").size(15).color(TEXT_PRIMARY))
+                            .width(Length::Fill)
+                            .center_x(Length::Fill),
+                    )
+                    .on_press(Message::SaveSyncConfig)
+                    .style(sidebar_note_button(false))
+                    .padding([8, 0])
+                    .width(Length::Fill),
+                ]
+                .spacing(8),
+            )
+            .padding(14)
+            .width(Length::Fixed(370.0))
+            .style(title_bubble);
+            center = center.push(sync_bubble);
+        }
+
+        if !self.status.is_empty() && self.status != "Ingresa tu contraseña maestra" {
+            center = center.push(text(&self.status).size(13).color(TEXT_SECONDARY));
+        }
 
         column![
             top_bar,
@@ -1291,8 +1500,11 @@ impl CosmicNotes {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .center_x(Length::Fill)
-                .center_y(Length::Fill)
+                .center_y(Length::Fill),
         ]
+        .padding(10)
+        .width(Length::Fill)
+        .height(Length::Fill)
         .into()
     }
 

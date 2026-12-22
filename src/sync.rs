@@ -53,6 +53,12 @@ pub fn load_or_init_config() -> Result<R2Config, String> {
     serde_json::from_str(&content).map_err(|e| format!("Error en config.json: {e}"))
 }
 
+pub fn save_config(cfg: &R2Config) -> Result<(), String> {
+    let path = config_path();
+    let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    fs::write(&path, json).map_err(|e| e.to_string())
+}
+
 fn get_bucket(cfg: &R2Config) -> Result<Box<Bucket>, String> {
     let region = Region::Custom {
         region: "auto".into(),

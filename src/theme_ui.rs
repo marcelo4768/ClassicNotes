@@ -233,6 +233,7 @@ pub enum Icon {
     Search,
     Back,
     ArrowRight,
+    Logout,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -447,6 +448,25 @@ impl<Message> canvas::Program<Message> for IconCanvas {
                     p.line_to(Point::new(19.0, 12.0));
                     p.line_to(Point::new(13.0, 18.0));
                 });
+                frame.stroke(&shaft, stroke);
+                frame.stroke(&head, stroke);
+            }
+            Icon::Logout => {
+                let door = canvas::Path::new(|p| {
+                    p.move_to(Point::new(11.0, 4.0));
+                    p.line_to(Point::new(6.0, 4.0));
+                    p.arc_to(Point::new(4.0, 4.0), Point::new(4.0, 6.0), 2.0);
+                    p.line_to(Point::new(4.0, 18.0));
+                    p.arc_to(Point::new(4.0, 20.0), Point::new(6.0, 20.0), 2.0);
+                    p.line_to(Point::new(11.0, 20.0));
+                });
+                let shaft = canvas::Path::line(Point::new(10.0, 12.0), Point::new(20.0, 12.0));
+                let head = canvas::Path::new(|p| {
+                    p.move_to(Point::new(16.0, 8.0));
+                    p.line_to(Point::new(20.0, 12.0));
+                    p.line_to(Point::new(16.0, 16.0));
+                });
+                frame.stroke(&door, stroke);
                 frame.stroke(&shaft, stroke);
                 frame.stroke(&head, stroke);
             }
