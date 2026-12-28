@@ -35,6 +35,10 @@ fn notes_list_scroll_id() -> iced::widget::Id {
     iced::widget::Id::new("notes_list_scroll")
 }
 
+fn note_body_editor_id() -> iced::widget::Id {
+    iced::widget::Id::new("note_body_editor")
+}
+
 pub fn main() -> iced::Result {
     iced::application(CosmicNotes::new, CosmicNotes::update, CosmicNotes::view)
         .settings(iced::Settings {
@@ -107,6 +111,9 @@ struct CosmicNotes {
     title_focused: bool,
     undo_stack: Vec<(u64, String, String)>,
     note_context_menu: Option<(f32, f32)>,
+    context_selection: Option<String>,
+    context_selection_range: Option<((usize, usize), (usize, usize))>,
+    last_editor_selection: Option<(String, (usize, usize), (usize, usize))>,
     sync_panel_open: bool,
     cfg_endpoint: String,
     cfg_bucket: String,
@@ -182,6 +189,7 @@ enum Message {
     ContextCut,
     ContextCopy,
     ContextPaste,
+    ContextSelectAll,
     ToggleSyncPanel,
     CfgEndpointChanged(String),
     CfgBucketChanged(String),
@@ -236,6 +244,9 @@ impl CosmicNotes {
             title_focused: false,
             undo_stack: Vec::new(),
             note_context_menu: None,
+            context_selection: None,
+            context_selection_range: None,
+            last_editor_selection: None,
             sync_panel_open: false,
             cfg_endpoint: config.as_ref().map(|c| c.account_endpoint.clone()).unwrap_or_default(),
             cfg_bucket: config.as_ref().map(|c| c.bucket_name.clone()).unwrap_or_default(),
@@ -283,8 +294,10 @@ impl CosmicNotes {
                     "x" => Some(Message::CutText),
                     "c" => Some(Message::CopyText),
                     "v" => Some(Message::PasteText),
+                    "a" => Some(Message::ContextSelectAll),
                     _ => None,
                 },
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => Some(Message::OpenNoteContextMenu),
                 Event::Mouse(mouse::Event::CursorMoved { position }) => Some(Message::CursorMoved(position.x, position.y)),
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Some(Message::EndDragNote),
                 Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(size.width, size.height)),
@@ -528,6 +541,12 @@ impl CosmicNotes {
                         }
                     }
                 } else if !was_dragging {
+                    if matches!(self.screen, Screen::NoteView)
+                        && self.note_context_menu.is_none()
+                        && self.editor_content.selection().is_none()
+                    {
+                        self.last_editor_selection = None;
+                    }
                     if let Some(id) = clicked_id {
                         if matches!(self.screen, Screen::List) && was_selected {
                             return self.update(Message::OpenNote(id));
@@ -593,14 +612,30 @@ impl CosmicNotes {
             }
             Message::EditorAction(action) => {
                 self.title_focused = false;
+                if self.note_context_menu.is_some() && !action.is_edit() {
+                    return Task::none();
+                }
                 if matches!(action, text_editor::Action::Edit(text_editor::Edit::Paste(_))) {
                     return Task::none();
                 }
                 let is_edit = action.is_edit();
+                let should_clear_selection = is_edit || matches!(action, text_editor::Action::Move(_));
                 if is_edit {
                     self.push_undo();
                 }
                 self.editor_content.perform(action);
+                if self.note_context_menu.is_none() {
+                    if let Some(sel_text) = self.editor_content.selection() {
+                        if !sel_text.is_empty() {
+                            let cur = self.editor_content.cursor();
+                            let pos = (cur.position.line, cur.position.column);
+                            let anchor = cur.selection.map(|p| (p.line, p.column)).unwrap_or(pos);
+                            self.last_editor_selection = Some((sel_text, anchor, pos));
+                        }
+                    } else if should_clear_selection {
+                        self.last_editor_selection = None;
+                    }
+                }
                 if is_edit {
                     let now = Local::now().timestamp();
                     let body = self.editor_content.text();
@@ -1058,24 +1093,157 @@ impl CosmicNotes {
                 iced::widget::operation::focus_next()
             }
             Message::OpenNoteContextMenu => {
+                if !matches!(self.screen, Screen::NoteView) || self.note_context_menu.is_some() {
+                    return Task::none();
+                }
+                if !(self.cursor_x >= 10.0
+                    && self.cursor_x <= self.window_w - 84.0
+                    && self.cursor_y >= 58.0
+                    && self.cursor_y <= self.window_h - 10.0)
+                {
+                    return Task::none();
+                }
+                if self.title_focused && !self.title_input.is_empty() {
+                    self.context_selection = Some(self.title_input.clone());
+                    self.context_selection_range = None;
+                    self.last_editor_selection = None;
+                } else {
+                    let current_sel = self.editor_content.selection();
+                    let remembered = self.last_editor_selection.clone();
+                    if let Some(sel_text) = current_sel.clone().filter(|s| !s.is_empty()) {
+                        let cur = self.editor_content.cursor();
+                        let pos = (cur.position.line, cur.position.column);
+                        let anchor = cur.selection.map(|p| (p.line, p.column)).unwrap_or(pos);
+                        self.context_selection = Some(sel_text.clone());
+                        self.context_selection_range = Some((pos, anchor));
+                        self.last_editor_selection = Some((sel_text, anchor, pos));
+                    } else if let Some((sel_text, anchor, pos)) = remembered {
+                        self.context_selection = Some(sel_text.clone());
+                        self.context_selection_range = Some((pos, anchor));
+                        self.last_editor_selection = Some((sel_text.clone(), anchor, pos));
+
+                        // Restore visual highlight in editor (right-click may have collapsed it).
+                        self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::DocumentStart));
+                        for _ in 0..anchor.0 {
+                            self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::Down));
+                        }
+                        for _ in 0..anchor.1 {
+                            self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::Right));
+                        }
+                        if pos.0 < anchor.0 || (pos.0 == anchor.0 && pos.1 < anchor.1) {
+                            // selection was made "backwards": anchor is end, pos is start
+                            self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::DocumentStart));
+                            for _ in 0..pos.0 {
+                                self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::Down));
+                            }
+                            for _ in 0..pos.1 {
+                                self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::Right));
+                            }
+                            for _ in 0..(anchor.0.saturating_sub(pos.0)) {
+                                self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Down));
+                            }
+                            if anchor.0 == pos.0 {
+                                for _ in pos.1..anchor.1 {
+                                    self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Right));
+                                }
+                            } else {
+                                // move to line start of anchor line then right to anchor col
+                                self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Home));
+                                for _ in 0..anchor.1 {
+                                    self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Right));
+                                }
+                            }
+                        } else {
+                            for _ in 0..(pos.0.saturating_sub(anchor.0)) {
+                                self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Down));
+                            }
+                            if pos.0 == anchor.0 {
+                                for _ in anchor.1..pos.1 {
+                                    self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Right));
+                                }
+                            } else {
+                                self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Home));
+                                for _ in 0..pos.1 {
+                                    self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Right));
+                                }
+                            }
+                        }
+                        // Best-effort: if the reconstructed selection text doesn't match (due to line lengths),
+                        // fall back to selecting by character count from anchor to end of sel_text.
+                        if self.editor_content.selection().as_deref() != Some(sel_text.as_str()) {
+                            self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::DocumentStart));
+                            for _ in 0..anchor.0 {
+                                self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::Down));
+                            }
+                            for _ in 0..anchor.1 {
+                                self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::Right));
+                            }
+                            for _ in sel_text.chars() {
+                                self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::Right));
+                            }
+                        }
+                    } else {
+                        self.context_selection = current_sel;
+                        let cur = self.editor_content.cursor();
+                        let pos = (cur.position.line, cur.position.column);
+                        let sel = cur.selection.map(|p| (p.line, p.column)).unwrap_or(pos);
+                        self.context_selection_range = Some((pos, sel));
+                    }
+                }
                 self.note_context_menu = Some((self.cursor_x, self.cursor_y));
-                Task::none()
+                if self.title_focused {
+                    return iced::widget::operation::focus(title_input_id());
+                } else {
+                    return iced::widget::operation::focus(note_body_editor_id());
+                }
             }
             Message::CloseNoteContextMenu => {
                 self.note_context_menu = None;
+                self.context_selection = None;
+                self.context_selection_range = None;
+                self.last_editor_selection = None;
                 Task::none()
             }
             Message::ContextCut => {
                 self.note_context_menu = None;
+                self.last_editor_selection = None;
                 self.update(Message::CutText)
             }
             Message::ContextCopy => {
                 self.note_context_menu = None;
+                self.last_editor_selection = None;
                 self.update(Message::CopyText)
             }
             Message::ContextPaste => {
                 self.note_context_menu = None;
+                self.context_selection = None;
+                self.context_selection_range = None;
+                self.last_editor_selection = None;
                 self.update(Message::PasteText)
+            }
+            Message::ContextSelectAll => {
+                if !matches!(self.screen, Screen::NoteView) {
+                    return Task::none();
+                }
+                self.note_context_menu = None;
+                self.context_selection = None;
+                self.context_selection_range = None;
+                self.last_editor_selection = None;
+                if self.title_focused {
+                    return iced::widget::operation::select_all(title_input_id());
+                } else {
+                    self.editor_content.perform(text_editor::Action::Move(text_editor::Motion::DocumentStart));
+                    self.editor_content.perform(text_editor::Action::Select(text_editor::Motion::DocumentEnd));
+                    if let Some(sel_text) = self.editor_content.selection() {
+                        if !sel_text.is_empty() {
+                            let cur = self.editor_content.cursor();
+                            let pos = (cur.position.line, cur.position.column);
+                            let anchor = cur.selection.map(|p| (p.line, p.column)).unwrap_or((0, 0));
+                            self.last_editor_selection = Some((sel_text, anchor, pos));
+                        }
+                    }
+                    return iced::widget::operation::focus(note_body_editor_id());
+                }
             }
             Message::UndoPressed => {
                 while let Some((note_id, prev_title, prev_body)) = self.undo_stack.pop() {
@@ -1090,24 +1258,66 @@ impl CosmicNotes {
                 Task::none()
             }
             Message::CutText => {
-                if self.title_focused && !self.title_input.is_empty() {
-                    self.push_undo();
-                    let cut = std::mem::take(&mut self.title_input);
-                    write_wayland_clip(&cut);
-                    self.save_current_buffer();
-                    self.last_edit_ts = Some(Local::now().timestamp());
-                    return clipboard::write(cut);
-                } else if let Some(sel) = self.editor_content.selection() {
-                    self.push_undo();
-                    write_wayland_clip(&sel);
-                    self.editor_content.perform(text_editor::Action::Edit(text_editor::Edit::Backspace));
-                    self.save_current_buffer();
-                    self.last_edit_ts = Some(Local::now().timestamp());
-                    return clipboard::write(sel);
+                if self.title_focused {
+                    let sel = if !self.title_input.is_empty() {
+                        Some(self.title_input.clone())
+                    } else {
+                        None
+                    };
+                    if let Some(sel) = sel {
+                        self.push_undo();
+                        let cut = std::mem::take(&mut self.title_input);
+                        self.context_selection = None;
+                        self.context_selection_range = None;
+                        self.last_editor_selection = None;
+                        write_wayland_clip(&cut);
+                        self.save_current_buffer();
+                        self.last_edit_ts = Some(Local::now().timestamp());
+                        return clipboard::write(cut);
+                    }
+                    self.context_selection = None;
+                    self.context_selection_range = None;
+                    self.last_editor_selection = None;
+                    return Task::none();
+                } else {
+                    let sel = self.context_selection.take().or_else(|| self.editor_content.selection());
+                    self.context_selection_range = None;
+                    self.last_editor_selection = None;
+                    if let Some(sel) = sel {
+                        if !sel.is_empty() {
+                            self.push_undo();
+                            write_wayland_clip(&sel);
+                            if self.editor_content.selection().is_some() {
+                                self.editor_content.perform(text_editor::Action::Edit(text_editor::Edit::Backspace));
+                            } else {
+                                let current = self.editor_content.text();
+                                if let Some(pos) = current.find(&sel) {
+                                    let mut new_text = String::with_capacity(current.len() - sel.len());
+                                    new_text.push_str(&current[..pos]);
+                                    new_text.push_str(&current[pos + sel.len()..]);
+                                    self.editor_content = text_editor::Content::with_text(&new_text);
+                                }
+                            }
+                            self.save_current_buffer();
+                            self.last_edit_ts = Some(Local::now().timestamp());
+                            return clipboard::write(sel);
+                        }
+                    }
                 }
                 Task::none()
             }
             Message::CopyText => {
+                if let Some(sel) = self.context_selection.take() {
+                    self.context_selection_range = None;
+                    self.last_editor_selection = None;
+                    if !sel.is_empty() {
+                        write_wayland_clip(&sel);
+                        self.status = "Copiado".into();
+                        return clipboard::write(sel);
+                    }
+                }
+                self.context_selection_range = None;
+                self.last_editor_selection = None;
                 let to_copy = if self.title_focused && !self.title_input.is_empty() {
                     self.title_input.clone()
                 } else {
@@ -1338,14 +1548,14 @@ impl CosmicNotes {
             }
         };
 
-        let mut col = column![Space::new().height(Length::Fill)]
-            .spacing(10)
-            .align_x(Alignment::Center);
+        let mut col = column![].spacing(10).align_x(Alignment::Center);
 
         if in_note_view {
-            let nav_icon = if self.dirty { Icon::Check } else { Icon::ArrowRight };
+            let nav_icon = if self.dirty { Icon::Check } else { Icon::Back };
             col = col.push(make_side_btn(nav_icon, Message::TopFabPrimary, None));
+            col = col.push(Space::new().height(Length::Fill));
         } else {
+            col = col.push(Space::new().height(Length::Fill));
             col = col.push(make_side_btn(Icon::Logout, Message::LogoutPressed, None));
         }
 
@@ -1650,6 +1860,7 @@ impl CosmicNotes {
 
         let zone_c = mouse_area(
             text_editor(&self.editor_content)
+                .id(note_body_editor_id())
                 .on_action(Message::EditorAction)
                 .style(editor_style)
                 .font(iced::Font::MONOSPACE)
@@ -1686,8 +1897,8 @@ impl CosmicNotes {
             .height(Length::Fill);
 
         if let Some((mx, my)) = self.note_context_menu {
-            let menu_w = 150.0;
-            let menu_h = 132.0;
+            let menu_w = 190.0;
+            let menu_h = 180.0;
             let x = mx.clamp(10.0, (self.window_w - menu_w - 10.0).max(10.0));
             let y = my.clamp(10.0, (self.window_h - menu_h - 10.0).max(10.0));
 
@@ -1708,6 +1919,11 @@ impl CosmicNotes {
                         .padding([8, 12])
                         .style(context_menu_item_button)
                         .on_press(Message::ContextPaste),
+                    button(text("Seleccionar todo").size(16))
+                        .width(Length::Fill)
+                        .padding([8, 12])
+                        .style(context_menu_item_button)
+                        .on_press(Message::ContextSelectAll),
                 ]
                 .spacing(4),
             )

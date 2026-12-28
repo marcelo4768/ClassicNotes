@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Classic Notes</title>
+    <meta
+      name="description"
+      content="Notas cifradas con sincronización privada en Cloudflare R2, compatible con Classic Notes de escritorio."
+    />
+    <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141820" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Classic Notes" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="assets/icon.png" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <noscript>
+      <p class="noscript">Classic Notes necesita JavaScript para descifrar y sincronizar tus notas.</p>
+    </noscript>
+
+    <main id="auth-screen" class="auth-screen">
+      <section class="auth-card" aria-labelledby="auth-title">
+        <img class="auth-icon" src="assets/icon.svg" alt="" width="76" height="76" />
+        <h1 id="auth-title" class="auth-title">Classic Notes</h1>
+        <p id="auth-subtitle" class="auth-subtitle">Configura tu acceso</p>
+
+        <form id="auth-form" class="auth-form" novalidate>
+          <label class="field" for="pin-input">
+            <span class="field-label">PIN de acceso</span>
+            <input
+              id="pin-input"
+              name="pin"
+              class="text-input"
+              type="password"
+              placeholder="PIN de la API"
+              autocomplete="off"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              required
+            />
+          </label>
+
+          <label class="field" for="key-input">
+            <span class="field-label">Clave de cifrado</span>
+            <input
+              id="key-input"
+              name="key"
+              class="text-input"
+              type="password"
+              placeholder="Contraseña maestra de tus notas"
+              autocomplete="off"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              required
+            />
+          </label>
+
+          <p class="auth-hint">
+            El PIN solo protege la API. La clave de cifrado descifra
+            <code>notas.enc</code> en tu dispositivo con AES-256-GCM y nunca se envía al servidor.
+          </p>
+
+          <p id="auth-error" class="form-error" role="alert" hidden></p>
+
+          <button id="auth-submit" class="primary-button" type="submit">Desbloquear</button>
+        </form>
+
+        <button id="btn-forget" class="link-button" type="button" hidden>
+          Borrar credenciales guardadas
+        </button>
+
+        <p class="auth-local-note">
+          PIN y clave se guardan en <code>localStorage</code> de este dispositivo. Usa «Salir»
+          para borrarlos.
+        </p>
+      </section>
+    </main>
+
+    <div id="app-screen" class="app-screen" hidden>
+      <header class="app-header">
+        <div class="brand">
+          <img class="brand-icon" src="assets/icon.svg" alt="" width="34" height="34" />
+          <div class="brand-text">
+            <h1>Classic Notes</h1>
+            <p id="sync-status" class="sync-status" data-state="idle">
+              <span class="sync-dot" aria-hidden="true"></span>
+              <span id="sync-text">Sin conexión</span>
+            </p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button
+            id="btn-sync"
+            class="icon-button"
+            type="button"
+            aria-label="Sincronizar ahora"
+            title="Sincronizar ahora"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path
+                d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button id="btn-logout" class="text-button header-logout" type="button">Salir</button>
+        </div>
+      </header>
+
+      <main class="app-main">
+        <section id="list-view" class="view list-view" aria-label="Notas">
+          <div class="search-row">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <circle
+                  cx="11"
+                  cy="11"
+                  r="6.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                />
+                <path
+                  d="m16 16 4 4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <input
+                id="search-input"
+                class="search-input"
+                type="search"
+                placeholder="Buscar notas…"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-label="Buscar notas"
+              />
+              <button
+                id="btn-clear-search"
+                class="clear-search"
+                type="button"
+                aria-label="Limpiar búsqueda"
+                hidden
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div class="list-summary">
+            <span id="notes-count" class="notes-count">0 notas</span>
+            <button id="btn-open-trash" class="text-button" type="button">
+              Papelera <span id="trash-count" class="badge">0</span>
+            </button>
+          </div>
+
+          <div id="notes-list" class="notes-list"></div>
+
+          <div id="list-empty" class="empty-state" hidden>
+            <p class="empty-title">Sin resultados</p>
+            <p class="empty-text">Prueba con otra búsqueda.</p>
+          </div>
+        </section>
+
+        <section id="trash-view" class="view trash-view" aria-label="Papelera" hidden>
+          <div class="view-toolbar">
+            <button id="btn-trash-back" class="text-button toolbar-back" type="button">
+              ← Notas
+            </button>
+            <h2 class="toolbar-title">Papelera</h2>
+            <button id="btn-empty-trash" class="text-button danger-text" type="button">
+              Vaciar
+            </button>
+          </div>
+          <div id="trash-list" class="notes-list"></div>
+          <div id="trash-empty" class="empty-state" hidden>
+            <p class="empty-title">Papelera vacía</p>
+            <p class="empty-text">Las notas eliminadas aparecerán aquí.</p>
+          </div>
+        </section>
+
+        <section id="editor-view" class="view editor-view" aria-label="Editar nota" hidden>
+          <div class="view-toolbar editor-toolbar">
+            <button id="btn-editor-back" class="text-button toolbar-back" type="button">
+              ← Notas
+            </button>
+            <div class="editor-actions">
+              <button
+                id="btn-pin-note"
+                class="chip-button"
+                type="button"
+                aria-pressed="false"
+              >
+                Fijar
+              </button>
+              <button id="btn-trash-note" class="chip-button danger-chip" type="button">
+                Papelera
+              </button>
+            </div>
+          </div>
+          <div class="editor-fields">
+            <input
+              id="note-title"
+              class="editor-title"
+              type="text"
+              placeholder="Título"
+              autocomplete="off"
+              autocapitalize="sentences"
+              enterkeyhint="next"
+              aria-label="Título de la nota"
+            />
+            <textarea
+              id="note-body"
+              class="editor-body"
+              placeholder="Escribe aquí…"
+              spellcheck="true"
+              aria-label="Contenido de la nota"
+            ></textarea>
+          </div>
+        </section>
+      </main>
+
+      <button id="fab-new" class="fab" type="button" aria-label="Nueva nota" title="Nueva nota">
+        +
+      </button>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <div id="confirm-modal" class="modal" hidden>
+      <div id="confirm-backdrop" class="modal-backdrop"></div>
+      <div
+        class="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-message"
+      >
+        <h2 id="confirm-title" class="modal-title">Confirmar</h2>
+        <p id="confirm-message" class="modal-message"></p>
+        <div class="modal-actions">
+          <button id="confirm-cancel" class="secondary-button" type="button">Cancelar</button>
+          <button id="confirm-accept" class="primary-button" type="button">Confirmar</button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

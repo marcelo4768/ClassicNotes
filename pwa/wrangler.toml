@@ -1,0 +1,13 @@
+name = "classic-notes-pwa"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "public"
+
+# El PIN de la API se configura como secreto, nunca aquí:
+#   npx wrangler pages secret put APP_PIN --project-name classic-notes-pwa
+#
+# La clave de cifrado de las notas NO se configura en el servidor: vive
+# únicamente en el navegador del usuario y cifra/descifra en cliente.
+
+[[r2_buckets]]
+binding = "NOTAS_BUCKET"
+bucket_name = "notas-privadas"

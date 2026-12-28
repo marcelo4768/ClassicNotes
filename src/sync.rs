@@ -83,7 +83,7 @@ pub async fn acquire_lock(cfg: &R2Config, force: bool) -> Result<(), String> {
     let now = Local::now().timestamp();
 
     if !force {
-        if let Ok(resp) = bucket.get_object("lock.json").await {
+        if let Ok(resp) = bucket.get_object("session_lock_profile_1.json").await {
             if resp.status_code() == 200 {
                 if let Ok(lock) = serde_json::from_slice::<LockInfo>(resp.bytes()) {
                     // Si otro dispositivo estuvo activo hace menos de 3 minutos (180s)
@@ -104,15 +104,15 @@ pub async fn acquire_lock(cfg: &R2Config, force: bool) -> Result<(), String> {
     };
     let payload = serde_json::to_vec(&my_lock).unwrap();
     bucket
-        .put_object("lock.json", &payload)
+        .put_object("session_lock_profile_1.json", &payload)
         .await
-        .map_err(|e| format!("Error al escribir lock.json: {e}"))?;
+        .map_err(|e| format!("Error al escribir session_lock_profile_1.json: {e}"))?;
     Ok(())
 }
 
 pub async fn release_lock(cfg: &R2Config) {
     if let Ok(bucket) = get_bucket(cfg) {
-        let _ = bucket.delete_object("lock.json").await;
+        let _ = bucket.delete_object("session_lock_profile_1.json").await;
     }
 }
 

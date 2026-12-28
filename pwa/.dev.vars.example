@@ -1,0 +1,3 @@
+# Copia este archivo a .dev.vars para desarrollo local con wrangler pages dev.
+# No subas .dev.vars al repositorio.
+APP_PIN=cambia-este-pin

@@ -1,0 +1,26 @@
+{
+  "name": "Classic Notes",
+  "short_name": "Notes",
+  "description": "Notas cifradas con sincronización privada en Cloudflare R2, compatible con Classic Notes de escritorio.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1a1e26",
+  "theme_color": "#1a1e26",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
