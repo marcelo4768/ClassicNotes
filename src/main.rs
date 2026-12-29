@@ -96,6 +96,7 @@ struct CosmicNotes {
     fab_search_mode: bool,
     search_visible: bool,
     search_focused: bool,
+    show_pinned: bool,
     is_maximized: bool,
     search_press_pos: Option<(f32, f32)>,
     pending_drag_id: Option<u64>,
@@ -157,6 +158,7 @@ enum Message {
     LogoutPressed,
     LogoutReady,
     ToggleListSearch,
+    ToggleShowPinned,
     SearchPress,
     FocusSearch,
     ClearSearch,
@@ -229,6 +231,7 @@ impl CosmicNotes {
             fab_search_mode: false,
             search_visible: false,
             search_focused: false,
+            show_pinned: true,
             is_maximized: false,
             search_press_pos: None,
             pending_drag_id: None,
@@ -365,6 +368,7 @@ impl CosmicNotes {
                     },
                     Ok(None) => {
                         self.notes = parse_notes("");
+                        self.sort_notes();
                         self.selected_id = self.notes[0].id;
                         self.title_input = self.notes[0].raw_title();
                         self.editor_content = text_editor::Content::with_text(&self.notes[0].body());
@@ -531,11 +535,20 @@ impl CosmicNotes {
                             self.notes.iter().position(|n| n.id == drag_id),
                             self.notes.iter().position(|n| n.id == target_id),
                         ) {
+                            let target_updated = self.notes[to].updated;
                             let item = self.notes.remove(from);
                             self.notes.insert(to, item);
+                            if let Some(moved) = self.notes.get_mut(to) {
+                                moved.updated = if from > to {
+                                    target_updated + 1
+                                } else {
+                                    target_updated - 1
+                                };
+                            }
                             for (i, n) in self.notes.iter_mut().enumerate() {
                                 n.order = i;
                             }
+                            self.sort_notes();
                             self.dirty = true;
                             self.last_edit_ts = Some(Local::now().timestamp());
                         }
@@ -606,6 +619,7 @@ impl CosmicNotes {
                     note.set_parts(&self.title_input, &body);
                     note.updated = now;
                 }
+                self.sort_notes();
                 self.dirty = true;
                 self.last_edit_ts = Some(now);
                 Task::none()
@@ -643,6 +657,7 @@ impl CosmicNotes {
                         note.set_parts(&self.title_input, &body);
                         note.updated = now;
                     }
+                    self.sort_notes();
                     self.dirty = true;
                     self.last_edit_ts = Some(now);
                 }
@@ -763,6 +778,24 @@ impl CosmicNotes {
                     Task::none()
                 }
             }
+            Message::ToggleShowPinned => {
+                self.show_pinned = !self.show_pinned;
+                if !self.show_pinned {
+                    let selected_is_pinned = self
+                        .notes
+                        .iter()
+                        .find(|n| n.id == self.selected_id)
+                        .is_some_and(|n| n.pinned);
+                    if selected_is_pinned {
+                        if let Some(first) = self.notes.iter().find(|n| !n.deleted && !n.pinned) {
+                            self.selected_id = first.id;
+                            self.title_input = first.raw_title();
+                            self.editor_content = text_editor::Content::with_text(&first.body());
+                        }
+                    }
+                }
+                Task::none()
+            }
             Message::SearchPress => {
                 self.search_focused = true;
                 if self.search_query.is_empty() {
@@ -792,12 +825,19 @@ impl CosmicNotes {
                 if matches!(self.screen, Screen::List | Screen::Trash) {
                     let in_trash = matches!(self.screen, Screen::Trash);
                     let q = self.search_query.to_lowercase();
-                    let visible: Vec<u64> = self
-                        .notes
-                        .iter()
-                        .filter(|n| n.deleted == in_trash && (q.is_empty() || n.content.to_lowercase().contains(&q)))
-                        .map(|n| n.id)
-                        .collect();
+                    let mut visible: Vec<u64> = Vec::new();
+                    for note in &self.notes {
+                        if note.deleted != in_trash {
+                            continue;
+                        }
+                        if !in_trash && !self.show_pinned && note.pinned {
+                            continue;
+                        }
+                        if !q.is_empty() && !note.content.to_lowercase().contains(&q) {
+                            continue;
+                        }
+                        visible.push(note.id);
+                    }
                     let next_idx = if let Some(pos) = visible.iter().position(|&id| id == self.selected_id) {
                         (pos + 1 < visible.len()).then_some(pos + 1)
                     } else {
@@ -827,12 +867,19 @@ impl CosmicNotes {
                 {
                     let in_trash = matches!(self.screen, Screen::Trash);
                     let q = self.search_query.to_lowercase();
-                    let visible: Vec<u64> = self
-                        .notes
-                        .iter()
-                        .filter(|n| n.deleted == in_trash && (q.is_empty() || n.content.to_lowercase().contains(&q)))
-                        .map(|n| n.id)
-                        .collect();
+                    let mut visible: Vec<u64> = Vec::new();
+                    for note in &self.notes {
+                        if note.deleted != in_trash {
+                            continue;
+                        }
+                        if !in_trash && !self.show_pinned && note.pinned {
+                            continue;
+                        }
+                        if !q.is_empty() && !note.content.to_lowercase().contains(&q) {
+                            continue;
+                        }
+                        visible.push(note.id);
+                    }
                     if let Some(pos) = visible.iter().position(|&id| id == self.selected_id) {
                         if pos > 0 {
                             let idx = pos - 1;
@@ -1350,21 +1397,22 @@ impl CosmicNotes {
     fn save_current_buffer(&mut self) {
         let body = self.editor_content.text();
         let combined = format!("{}\n{}", self.title_input.replace(['\n', '\r'], " "), body);
+        let mut changed = false;
         if let Some(note) = self.notes.iter_mut().find(|n| n.id == self.selected_id) {
             if note.content != combined {
                 note.content = combined;
                 note.updated = Local::now().timestamp();
                 self.dirty = true;
+                changed = true;
             }
+        }
+        if changed {
+            self.sort_notes();
         }
     }
 
     fn sort_notes(&mut self) {
-        self.notes.sort_by(|a, b| {
-            b.pinned
-                .cmp(&a.pinned)
-                .then_with(|| a.order.cmp(&b.order))
-        });
+        self.notes.sort_by(|a, b| b.pinned.cmp(&a.pinned).then_with(|| b.updated.cmp(&a.updated)));
     }
 
     fn list_row_metrics(&self) -> (f32, f32, f32) {
@@ -1557,6 +1605,23 @@ impl CosmicNotes {
         } else {
             col = col.push(Space::new().height(Length::Fill));
             col = col.push(make_side_btn(Icon::Logout, Message::LogoutPressed, None));
+            let pin_color = if self.show_pinned {
+                TEXT_PRIMARY
+            } else {
+                Color { a: 0.4, ..TEXT_SECONDARY }
+            };
+            let pin_btn = button(
+                container(make_icon(Icon::Pin, pin_color, 22.0))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .width(Length::Fixed(54.0))
+            .height(Length::Fixed(54.0))
+            .style(round_floating_button)
+            .on_press(Message::ToggleShowPinned);
+            col = col.push(pin_btn);
         }
 
         // Orden de arriba hacia abajo para que desde el borde inferior hacia arriba queden: +, -, lupa, papelera (y flecha arriba de papelera en nota)
@@ -1731,6 +1796,9 @@ impl CosmicNotes {
         let in_trash = matches!(self.screen, Screen::Trash);
         for (idx, note) in self.notes.iter().enumerate() {
             if note.deleted != in_trash {
+                continue;
+            }
+            if !in_trash && !self.show_pinned && note.pinned {
                 continue;
             }
             if !query.is_empty() && !note.content.to_lowercase().contains(&query) {
