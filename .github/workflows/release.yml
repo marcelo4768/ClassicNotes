@@ -13,6 +13,7 @@ jobs:
   build:
     name: Build (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -22,7 +23,7 @@ jobs:
           - platform: windows
             os: windows-latest
           - platform: macos
-            os: macos-latest
+            os: macos-14
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -78,33 +79,28 @@ jobs:
           name: windows
           path: dist/classic-notes-windows-x86_64.exe
 
-      - name: Install macOS targets
+      - name: Install macOS target
         if: runner.os == 'macOS'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        run: rustup target add aarch64-apple-darwin
 
       - name: Build macOS
         if: runner.os == 'macOS'
-        run: |
-          cargo build --release --bin classic-notes --target aarch64-apple-darwin
-          cargo build --release --bin classic-notes --target x86_64-apple-darwin
+        run: cargo build --release --bin classic-notes --target aarch64-apple-darwin
 
       - name: Package macOS
         if: runner.os == 'macOS'
         run: |
           mkdir -p dist
-          lipo -create \
-            target/aarch64-apple-darwin/release/classic-notes \
-            target/x86_64-apple-darwin/release/classic-notes \
-            -output dist/classic-notes
-          chmod +x dist/classic-notes
-          tar -czf dist/classic-notes-macos.tar.gz -C dist classic-notes
+          cp target/aarch64-apple-darwin/release/classic-notes dist/classic-notes-macos-aarch64
+          chmod +x dist/classic-notes-macos-aarch64
+          tar -czf dist/classic-notes-macos-aarch64.tar.gz -C dist classic-notes-macos-aarch64
 
       - name: Upload macOS artifact
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: dist/classic-notes-macos.tar.gz
+          path: dist/classic-notes-macos-aarch64.tar.gz
 
   release:
     name: Publish Release
@@ -127,4 +123,4 @@ jobs:
             dist/classic-notes-linux-x86_64
             dist/classic-notes-linux-x86_64.tar.gz
             dist/classic-notes-windows-x86_64.exe
-            dist/classic-notes-macos.tar.gz
+            dist/classic-notes-macos-aarch64.tar.gz
