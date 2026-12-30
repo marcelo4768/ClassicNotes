@@ -18,6 +18,6 @@ Reglas estrictas para ejecutar cada tarea:
 8. Al finalizar, entrega un resumen breve de qué archivos modificaste y confirma el estado de ambas compilaciones (Linux y Windows).
 
 Reglas permanentes de CI, seguridad y releases:
-a) Compilación en macOS (GitHub Actions): usar exclusivamente el runner oficial Apple Silicon `macos-14` (nunca etiquetas no soportadas como `macos-14-arm64-us-default` ni runners Intel) y compilar únicamente para el target `aarch64-apple-darwin` (prohibido generar binario universal o compilar para `x86_64-apple-darwin`).
+a) Compilación en macOS (GitHub Actions): usar exclusivamente el runner oficial Apple Silicon vigente `macos-15` (macos-14 fue retirado por GitHub; nunca etiquetas no soportadas como `macos-14-arm64-us-default` ni runners Intel) y compilar únicamente para el target `aarch64-apple-darwin` (prohibido generar binario universal o compilar para `x86_64-apple-darwin`).
 b) Seguridad en Git: verificar siempre `git status` antes de commitear y nunca incluir `config.toml`, `.env.local`, `crash.log` ni archivos sensibles.
 c) Releases automatizadas: al actualizar el repositorio y las releases, hacer push a la rama principal (`main`/`master`) y crear el siguiente tag `v*` correlativo (incrementando la versión patch sobre el último tag) para disparar GitHub Actions.
