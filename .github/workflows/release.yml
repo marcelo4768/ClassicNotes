@@ -22,8 +22,6 @@ jobs:
             os: ubuntu-latest
           - platform: windows
             os: windows-latest
-          - platform: macos
-            os: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -79,16 +77,28 @@ jobs:
           name: windows
           path: dist/classic-notes-windows-x86_64.exe
 
+  build-macos:
+    name: Build (macos-15, aarch64-apple-darwin)
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
       - name: Install macOS target
-        if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin
 
       - name: Build macOS
-        if: runner.os == 'macOS'
         run: cargo build --release --bin classic-notes --target aarch64-apple-darwin
 
       - name: Package macOS
-        if: runner.os == 'macOS'
         run: |
           mkdir -p dist
           cp target/aarch64-apple-darwin/release/classic-notes dist/classic-notes-macos-aarch64
@@ -96,7 +106,6 @@ jobs:
           tar -czf dist/classic-notes-macos-aarch64.tar.gz -C dist classic-notes-macos-aarch64
 
       - name: Upload macOS artifact
-        if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -108,7 +117,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - name: Download all available artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
@@ -119,8 +128,4 @@ jobs:
         with:
           draft: false
           generate_release_notes: true
-          files: |
-            dist/classic-notes-linux-x86_64
-            dist/classic-notes-linux-x86_64.tar.gz
-            dist/classic-notes-windows-x86_64.exe
-            dist/classic-notes-macos-aarch64.tar.gz
+          files: dist/*
